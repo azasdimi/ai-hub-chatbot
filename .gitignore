@@ -75,8 +75,10 @@ logs/
 .dockerignore
 
 # MongoDB data (if running locally)
-data/
-mongo-data/
+# Note: This ignores MongoDB data directories, NOT src/data/ source code
+/data/
+/mongo-data/
+mongodb_data/
 
 # Temporary files
 tmp/
