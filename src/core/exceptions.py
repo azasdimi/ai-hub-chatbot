@@ -33,10 +33,33 @@ class AppException(Exception):
         return self.message
 
 
-# Specific exceptions will be added here as features are implemented
-# Examples:
-# - SessionNotFoundError (when implementing session management)
-# - LLMError (when implementing LLM integration)
-# - DuplicateDetectionError (when implementing duplicate detection)
+# LLM-related exceptions
 
-# Made with Bob
+
+class LLMError(AppException):
+    """Base exception for LLM-related errors."""
+
+    pass
+
+
+class LLMConnectionError(LLMError):
+    """Raised when unable to connect to LLM service."""
+
+    pass
+
+
+class LLMTimeoutError(LLMError):
+    """Raised when LLM request times out."""
+
+    pass
+
+
+class LLMResponseError(LLMError):
+    """Raised when LLM returns an invalid or unexpected response."""
+
+    pass
+
+
+# Future exceptions:
+# - DuplicateDetectionError (when implementing duplicate detection)
+# - SessionNotFoundError (if needed beyond HTTPException)
