@@ -11,7 +11,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.api.routes import health
+from src.api.routes import chat, health
 from src.core.config import get_settings
 from src.utils.logging import get_logger, setup_logging
 
@@ -73,6 +73,7 @@ def create_app() -> FastAPI:
     
     # Include routers
     app.include_router(health.router)
+    app.include_router(chat.router)
     
     # TODO: Add more routers as they are implemented
     # app.include_router(chat.router, prefix=settings.api_v1_prefix)
