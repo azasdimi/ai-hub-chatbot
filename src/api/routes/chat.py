@@ -28,6 +28,8 @@ from src.core.security import create_user_hash
 from src.data.database import DatabaseManager
 from src.data.models.session import Message, SessionDocument, SessionState
 from src.data.repositories.session_repository import SessionRepository
+from src.llm.ollama_client import OllamaClient
+from src.services.conversation_service import ConversationService
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -37,6 +39,17 @@ def get_session_repository() -> SessionRepository:
     db = DatabaseManager.get_database()
     collection = db.get_collection("sessions")
     return SessionRepository(collection)
+
+
+def get_conversation_service() -> ConversationService:
+    """Dependency to get conversation service."""
+    settings = get_settings()
+    llm_client = OllamaClient(
+        base_url=settings.ollama_url,
+        model=settings.ollama_model,
+        timeout=settings.ollama_timeout,
+    )
+    return ConversationService(llm_client=llm_client)
 
 
 @router.post(
@@ -140,6 +153,7 @@ async def start_chat(
 async def send_message(
     request: SendMessageRequest,
     repository: Annotated[SessionRepository, Depends(get_session_repository)],
+    conversation_service: Annotated[ConversationService, Depends(get_conversation_service)],
 ) -> SendMessageResponse:
     """
     Send a message to an active chat session.
@@ -150,6 +164,7 @@ async def send_message(
     Args:
         request: Message request with session_id and message content
         repository: Session repository dependency
+        conversation_service: Conversation service dependency
         
     Returns:
         SendMessageResponse with assistant's reply and updated session state
@@ -196,13 +211,28 @@ async def send_message(
     )
     session.conversation_history.append(user_message)
     
-    # TODO: Process message with LLM and conversation service
-    # For now, return a simple acknowledgment
-    # This will be replaced with actual LLM integration in Day 2
-    assistant_response = (
-        "Thank you for your message. I'm processing your request. "
-        "(Note: LLM integration will be implemented in the next phase)"
-    )
+    try:
+        # Process message with conversation service
+        assistant_response, updated_data = await conversation_service.process_message(
+            session=session,
+            user_message=request.message,
+        )
+        
+        # Update collected data
+        session.collected_data = updated_data
+        
+        # Check if conversation is complete
+        if conversation_service._is_complete(updated_data):
+            session.state = SessionState.COMPLETED
+        
+    except Exception as e:
+        # Handle LLM errors gracefully
+        assistant_response = (
+            "I'm having trouble processing your message right now. "
+            "Please try again or rephrase your response."
+        )
+        # Log error for debugging
+        print(f"Error processing message: {e}")
     
     # Add assistant response to history
     assistant_message = Message(
