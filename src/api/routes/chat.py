@@ -55,7 +55,9 @@ def get_request_repository() -> RequestRepository:
     return RequestRepository(collection)
 
 
-def get_conversation_service() -> ConversationService:
+def get_conversation_service(
+    request_repository: Annotated[RequestRepository, Depends(get_request_repository)],
+) -> ConversationService:
     """Dependency to get conversation service."""
     settings = get_settings()
     llm_client = OllamaClient(
@@ -63,7 +65,27 @@ def get_conversation_service() -> ConversationService:
         model=settings.ollama_model,
         timeout=settings.ollama_timeout,
     )
-    return ConversationService(llm_client=llm_client)
+    
+    # Load prompts config for duplicate detection
+    import yaml
+    from pathlib import Path
+    from src.services.duplicate_detection_service import DuplicateDetectionService
+    
+    prompts_path = Path(__file__).parent.parent.parent.parent / "config" / "prompts.yaml"
+    with open(prompts_path) as f:
+        prompts_config = yaml.safe_load(f)
+    
+    # Create duplicate detection service
+    duplicate_service = DuplicateDetectionService(
+        llm_client=llm_client,
+        request_repository=request_repository,
+        prompts=prompts_config,
+    )
+    
+    return ConversationService(
+        llm_client=llm_client,
+        duplicate_detection_service=duplicate_service,
+    )
 
 
 def get_request_persistence_service(
@@ -346,15 +368,6 @@ async def send_message(
     # Save request if session is completed
     if session.state == SessionState.COMPLETED:
         try:
-            # Generate user_hash from collected data if not present
-            if not session.user_hash and session.collected_data:
-                requester_name = session.collected_data.get('requester_name')
-                employee_id = session.collected_data.get('employee_id')
-                if requester_name and employee_id:
-                    session.user_hash = create_user_hash(requester_name, employee_id)
-                    # Update session with the hash
-                    await repository.update(session)
-
             saved_request = await persistence_service.save_completed_request(session)
             logger.info(
                 f"Request persisted: {saved_request.request_id} "
