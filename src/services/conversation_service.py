@@ -93,6 +93,15 @@ class ConversationService:
         # Update collected data with extracted fields
         updated_data = {**session.collected_data, **extracted_fields}
         
+        # Generate user_hash as soon as we have both name and employee_id
+        # This ensures duplicate detection works even when user info is collected during conversation
+        if not session.user_hash:
+            requester_name = updated_data.get('requester_name')
+            employee_id = updated_data.get('employee_id')
+            if requester_name and employee_id:
+                from src.core.security import create_user_hash
+                session.user_hash = create_user_hash(requester_name, employee_id)
+        
         # Check if all fields are collected
         if self._is_complete(updated_data):
             # Check for duplicates if service is available and user_hash exists
@@ -236,11 +245,20 @@ class ConversationService:
                     if isinstance(value, str) and value.strip():
                         validated[field] = value.strip()
             
+            # Add regex-based employee_id extraction as fallback
+            if "employee_id" in remaining_fields and "employee_id" not in validated:
+                regex_employee_id = self._extract_employee_id_with_regex(user_message)
+                if regex_employee_id:
+                    validated["employee_id"] = regex_employee_id
+            
             return validated
             
         except Exception as e:
-            # If extraction fails, return empty dict (graceful degradation)
-            # The conversation will continue with next question
+            # If extraction fails, try regex fallback for employee_id
+            if "employee_id" in remaining_fields:
+                regex_employee_id = self._extract_employee_id_with_regex(user_message)
+                if regex_employee_id:
+                    return {"employee_id": regex_employee_id}
             return {}
     
     def _parse_json_response(self, content: str) -> dict[str, Any]:
@@ -270,6 +288,46 @@ class ConversationService:
             return json.loads(json_str)
         except json.JSONDecodeError:
             return {}
+    
+    def _extract_employee_id_with_regex(self, text: str) -> str | None:
+        """
+        Extract employee ID using regex pattern matching.
+        
+        Supports formats:
+        - emp12345, EMP12345 (case insensitive)
+        - emp-12345, EMP-12345 (with hyphen)
+        - emp_12345, EMP_12345 (with underscore)
+        - e12345, E12345 (short form)
+        - 12345 (numeric only, if 4-6 digits and "id" mentioned nearby)
+        
+        Args:
+            text: User's message text
+            
+        Returns:
+            Extracted employee ID or None if not found
+        """
+        # Pattern 1: emp/EMP followed by digits (with optional hyphen/underscore)
+        pattern1 = r'\b(?:emp|EMP)[-_]?(\d{4,6})\b'
+        match = re.search(pattern1, text)
+        if match:
+            return f"emp{match.group(1)}"
+        
+        # Pattern 2: e/E followed by digits (short form)
+        pattern2 = r'\b(?:e|E)[-_]?(\d{4,6})\b'
+        match = re.search(pattern2, text)
+        if match:
+            return f"emp{match.group(1)}"
+        
+        # Pattern 3: Standalone 4-6 digit number (less reliable, use cautiously)
+        # Only match if explicitly mentioned with "id" or "employee" nearby
+        text_lower = text.lower()
+        if 'id' in text_lower or 'employee' in text_lower:
+            pattern3 = r'\b(\d{4,6})\b'
+            match = re.search(pattern3, text)
+            if match:
+                return f"emp{match.group(1)}"
+        
+        return None
     
     async def _generate_next_question(
         self,

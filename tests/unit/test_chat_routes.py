@@ -31,16 +31,41 @@ def mock_persistence_service():
 
 
 @pytest.fixture
-def app(mock_repo, mock_persistence_service):
+def mock_request_repo():
+    """Create a mock request repository."""
+    repo = MagicMock()
+    repo.create = AsyncMock()
+    repo.get_by_id = AsyncMock()
+    repo.update = AsyncMock()
+    return repo
+
+
+@pytest.fixture
+def mock_conversation_service():
+    """Create a mock conversation service."""
+    service = MagicMock()
+    service.process_message = AsyncMock(return_value=("Test response", {"test": "data"}))
+    return service
+
+
+@pytest.fixture
+def app(mock_repo, mock_request_repo, mock_persistence_service, mock_conversation_service):
     """Create a FastAPI app with chat routes and mocked dependencies."""
-    from src.api.routes.chat import get_session_repository, get_request_persistence_service
+    from src.api.routes.chat import (
+        get_session_repository,
+        get_request_repository,
+        get_request_persistence_service,
+        get_conversation_service,
+    )
     
     app = FastAPI()
     app.include_router(router)
     
-    # Override the dependencies
+    # Override all dependencies that require database
     app.dependency_overrides[get_session_repository] = lambda: mock_repo
+    app.dependency_overrides[get_request_repository] = lambda: mock_request_repo
     app.dependency_overrides[get_request_persistence_service] = lambda: mock_persistence_service
+    app.dependency_overrides[get_conversation_service] = lambda: mock_conversation_service
     
     return app
 

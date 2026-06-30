@@ -55,7 +55,9 @@ def get_request_repository() -> RequestRepository:
     return RequestRepository(collection)
 
 
-def get_conversation_service() -> ConversationService:
+def get_conversation_service(
+    request_repository: Annotated[RequestRepository, Depends(get_request_repository)],
+) -> ConversationService:
     """Dependency to get conversation service."""
     settings = get_settings()
     llm_client = OllamaClient(
@@ -63,7 +65,27 @@ def get_conversation_service() -> ConversationService:
         model=settings.ollama_model,
         timeout=settings.ollama_timeout,
     )
-    return ConversationService(llm_client=llm_client)
+    
+    # Load prompts config for duplicate detection
+    import yaml
+    from pathlib import Path
+    from src.services.duplicate_detection_service import DuplicateDetectionService
+    
+    prompts_path = Path(__file__).parent.parent.parent.parent / "config" / "prompts.yaml"
+    with open(prompts_path) as f:
+        prompts_config = yaml.safe_load(f)
+    
+    # Create duplicate detection service
+    duplicate_service = DuplicateDetectionService(
+        llm_client=llm_client,
+        request_repository=request_repository,
+        prompts=prompts_config,
+    )
+    
+    return ConversationService(
+        llm_client=llm_client,
+        duplicate_detection_service=duplicate_service,
+    )
 
 
 def get_request_persistence_service(
@@ -72,12 +94,13 @@ def get_request_persistence_service(
     """Dependency to get request persistence service."""
     settings = get_settings()
     # Load prompts config for version tracking
-    import json
+    import yaml
     from pathlib import Path
     
-    prompts_path = Path(__file__).parent.parent.parent / "config" / "prompts.json"
+    # Path goes from src/api/routes/chat.py -> src/api/routes -> src/api -> src -> project root -> config/prompts.yaml
+    prompts_path = Path(__file__).parent.parent.parent.parent / "config" / "prompts.yaml"
     with open(prompts_path) as f:
-        prompts_config = json.load(f)
+        prompts_config = yaml.safe_load(f)
     
     return RequestPersistenceService(
         request_repository=request_repository,

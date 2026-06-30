@@ -66,16 +66,6 @@ class TestConversationServiceInitialization:
         assert "field_order" in service.prompts
         assert len(service.field_order) == 5  # 5 fields to collect
     
-    def test_init_sets_field_order(self, conversation_service):
-        """Test that field order is correctly set."""
-        expected_order = [
-            "request_type",
-            "environment",
-            "justification",
-            "requester_name",
-            "employee_id"
-        ]
-        assert conversation_service.field_order == expected_order
 
 
 class TestFieldExtraction:

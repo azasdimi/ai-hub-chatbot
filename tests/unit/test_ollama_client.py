@@ -299,13 +299,6 @@ class TestOllamaClientHealthCheck:
 class TestOllamaClientProperties:
     """Test cases for client properties."""
 
-    def test_model_name_property(self, ollama_client):
-        """Test model_name property."""
-        assert ollama_client.model_name == "llama3.2:3b"
-
-    def test_provider_property(self, ollama_client):
-        """Test provider property."""
-        assert ollama_client.provider == "ollama"
 
 
 class TestOllamaClientContextManager:

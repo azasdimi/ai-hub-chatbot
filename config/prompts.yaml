@@ -61,11 +61,13 @@ fields_to_collect:
       - "Jane Doe"
 
   employee_id:
-    question: "What is your employee ID?"
-    validation: "Must be alphanumeric"
+    question: "What is your employee ID? (Format: emp12345 or EMP12345)"
+    validation: "Must be alphanumeric, format: emp followed by 4-6 digits"
     examples:
+      - "emp12345"
       - "EMP12345"
-      - "E-98765"
+      - "emp-12345"
+      - "e12345"
 
 # Prompt for extracting structured data from user responses
 extraction_prompt: |
