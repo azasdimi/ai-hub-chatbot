@@ -1,5 +1,6 @@
 """Repository for managing Request documents in MongoDB."""
 
+from datetime import datetime
 from typing import Any, Optional
 
 from motor.motor_asyncio import AsyncIOMotorCollection
@@ -62,16 +63,27 @@ class RequestRepository:
             
         return RequestDocument.from_mongo(doc)
 
-    async def get_by_user_hash(self, user_hash: str) -> list[RequestDocument]:
+    async def get_by_user_hash(
+        self,
+        user_hash: str,
+        since: Optional[datetime] = None,
+    ) -> list[RequestDocument]:
         """Retrieve all requests for a specific user.
         
         Args:
             user_hash: The privacy-preserving hash of the user's identity.
+            since: Optional datetime to filter requests created after this date.
             
         Returns:
             List of RequestDocuments for the user (empty list if none found).
         """
-        cursor = self.collection.find({"user_hash": user_hash})
+        query = {"user_hash": user_hash}
+        
+        # Add date filter if provided
+        if since is not None:
+            query["created_at"] = {"$gte": since}
+        
+        cursor = self.collection.find(query)
         docs = await cursor.to_list(length=None)
         
         return [RequestDocument.from_mongo(doc) for doc in docs]

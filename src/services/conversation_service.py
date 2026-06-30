@@ -8,13 +8,14 @@ handling field collection, state management, and response generation.
 import json
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
 from src.core.exceptions import LLMResponseError
 from src.data.models.session import Message, SessionDocument, SessionState
 from src.llm.client import LLMClient
+from src.services.duplicate_detection_service import DuplicateDetectionService
 
 
 class ConversationService:
@@ -29,15 +30,22 @@ class ConversationService:
     - Determine when conversation is complete
     """
     
-    def __init__(self, llm_client: LLMClient, prompts_path: str = "config/prompts.yaml"):
+    def __init__(
+        self,
+        llm_client: LLMClient,
+        duplicate_detection_service: Optional[DuplicateDetectionService] = None,
+        prompts_path: str = "config/prompts.yaml",
+    ):
         """
         Initialize the conversation service.
         
         Args:
             llm_client: LLM client for generating responses
+            duplicate_detection_service: Service for detecting duplicate requests
             prompts_path: Path to prompts configuration file
         """
         self.llm_client = llm_client
+        self.duplicate_detection_service = duplicate_detection_service
         self.prompts = self._load_prompts(prompts_path)
         self.field_order = self.prompts.get("field_order", [])
         self.fields_config = self.prompts.get("fields_to_collect", {})
@@ -51,22 +59,26 @@ class ConversationService:
         self,
         session: SessionDocument,
         user_message: str,
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, dict[str, Any], Optional[dict[str, Any]]]:
         """
         Process a user message and generate an assistant response.
         
         This is the main entry point for conversation processing. It:
         1. Extracts any field values from the user's message
         2. Updates the session's collected data
-        3. Determines the next question or completion message
-        4. Returns the assistant's response and updated collected data
+        3. Checks for duplicate requests if all fields collected
+        4. Determines the next question or completion message
+        5. Returns the assistant's response and updated collected data
         
         Args:
             session: Current session document
             user_message: User's message content
             
         Returns:
-            Tuple of (assistant_response, updated_collected_data)
+            Tuple of (assistant_response, updated_collected_data, pending_duplicate)
+            - assistant_response: The bot's response message
+            - updated_collected_data: Updated field values
+            - pending_duplicate: Duplicate info if found, None otherwise
             
         Raises:
             LLMResponseError: If LLM fails to generate response
@@ -83,9 +95,29 @@ class ConversationService:
         
         # Check if all fields are collected
         if self._is_complete(updated_data):
-            # Generate completion message
+            # Check for duplicates if service is available and user_hash exists
+            if self.duplicate_detection_service and session.user_hash:
+                is_duplicate, duplicate_request = await self.duplicate_detection_service.check_for_duplicates(
+                    user_hash=session.user_hash,
+                    request_data=updated_data,
+                )
+                
+                if is_duplicate and duplicate_request:
+                    # Found a duplicate - ask for confirmation
+                    response = self.duplicate_detection_service.create_duplicate_confirmation_message(
+                        duplicate_request
+                    )
+                    # Store duplicate info as dict for session storage
+                    duplicate_info = {
+                        "request_id": duplicate_request.request_id,
+                        "created_at": duplicate_request.created_at.isoformat(),
+                        "request_data": duplicate_request.request_data,
+                    }
+                    return response, updated_data, duplicate_info
+            
+            # No duplicate found or duplicate detection disabled - complete normally
             response = self._generate_completion_message(updated_data)
-            return response, updated_data
+            return response, updated_data, None
         
         # Generate next question
         response = await self._generate_next_question(
@@ -94,7 +126,47 @@ class ConversationService:
             conversation_history=session.conversation_history,
         )
         
-        return response, updated_data
+        return response, updated_data, None
+    
+    def handle_duplicate_confirmation(
+        self,
+        user_response: str,
+    ) -> tuple[bool, str]:
+        """
+        Handle user's response to duplicate confirmation.
+        
+        Parses the user's yes/no response to determine if they want to
+        proceed with submitting the duplicate request.
+        
+        Args:
+            user_response: User's message (expected to be yes/no)
+            
+        Returns:
+            Tuple of (should_proceed, response_message)
+            - should_proceed: True if user confirms, False if declines
+            - response_message: Message to send back to user
+        """
+        # Normalize response
+        response_lower = user_response.lower().strip()
+        
+        # Check for single-letter responses first (exact match only)
+        if response_lower == "y":
+            return True, "Understood. I'll proceed with submitting your request."
+        if response_lower == "n":
+            return False, "No problem! Let's start fresh. What would you like to request?"
+        
+        # Check for negative responses (substring match for multi-word responses)
+        negative_keywords = ["no", "nope", "cancel", "stop", "don't", "not"]
+        if any(keyword in response_lower for keyword in negative_keywords):
+            return False, "No problem! Let's start fresh. What would you like to request?"
+        
+        # Check for affirmative responses (substring match)
+        affirmative_keywords = ["yes", "yeah", "yep", "sure", "ok", "okay", "proceed", "continue"]
+        if any(keyword in response_lower for keyword in affirmative_keywords):
+            return True, "Understood. I'll proceed with submitting your request."
+        
+        # Unclear response - ask again
+        return False, "I didn't quite understand. Please respond with 'yes' to proceed or 'no' to cancel."
     
     async def _extract_fields(
         self,

@@ -4,10 +4,19 @@ Request data model for MongoDB.
 Represents a completed engineering request that has been permanently saved.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
+from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class RequestStatus(str, Enum):
+    """Status of an engineering request."""
+    SUBMITTED = "submitted"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
 
 
 class RequestMetadata(BaseModel):
@@ -19,7 +28,6 @@ class RequestMetadata(BaseModel):
         default_factory=datetime.utcnow,
         description="Request creation timestamp",
     )
-    session_id: str = Field(..., description="Original session ID that created this request")
 
 
 class RequestDocument(BaseModel):
@@ -31,6 +39,7 @@ class RequestDocument(BaseModel):
     """
 
     request_id: str = Field(..., description="Unique request identifier")
+    session_id: str = Field(..., description="Session that created this request")
     user_hash: str = Field(..., description="Privacy-preserving user identifier (SHA-256)")
     
     # Flexible schema for request data
@@ -39,8 +48,23 @@ class RequestDocument(BaseModel):
         description="Collected request data (flexible schema)",
     )
     
-    # Metadata for tracking
-    metadata: RequestMetadata = Field(..., description="Request metadata")
+    # Status tracking
+    status: RequestStatus = Field(
+        default=RequestStatus.SUBMITTED,
+        description="Current status of the request",
+    )
+    
+    # Timestamps
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(datetime.UTC if hasattr(datetime, 'UTC') else timezone.utc),
+        description="Request creation timestamp",
+    )
+    
+    # Metadata for tracking (optional for backward compatibility)
+    metadata: RequestMetadata | None = Field(
+        default=None,
+        description="Request metadata (optional)",
+    )
 
     model_config = ConfigDict(
         json_encoders={

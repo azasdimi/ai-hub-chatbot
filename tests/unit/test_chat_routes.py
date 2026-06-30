@@ -23,15 +23,24 @@ def mock_repo():
 
 
 @pytest.fixture
-def app(mock_repo):
+def mock_persistence_service():
+    """Create a mock request persistence service."""
+    service = MagicMock()
+    service.save_completed_request = AsyncMock()
+    return service
+
+
+@pytest.fixture
+def app(mock_repo, mock_persistence_service):
     """Create a FastAPI app with chat routes and mocked dependencies."""
-    from src.api.routes.chat import get_session_repository
+    from src.api.routes.chat import get_session_repository, get_request_persistence_service
     
     app = FastAPI()
     app.include_router(router)
     
-    # Override the dependency
+    # Override the dependencies
     app.dependency_overrides[get_session_repository] = lambda: mock_repo
+    app.dependency_overrides[get_request_persistence_service] = lambda: mock_persistence_service
     
     return app
 

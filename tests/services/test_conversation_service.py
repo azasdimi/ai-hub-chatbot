@@ -303,7 +303,7 @@ class TestProcessMessage:
             ),
         ]
         
-        response, updated_data = await conversation_service.process_message(
+        response, updated_data, pending_duplicate = await conversation_service.process_message(
             session=sample_session,
             user_message="I need infrastructure provisioning",
         )
@@ -311,6 +311,7 @@ class TestProcessMessage:
         assert "request_type" in updated_data
         assert updated_data["request_type"] == "infrastructure-provisioning"
         assert len(response) > 0
+        assert pending_duplicate is None  # No duplicate in this test
     
     @pytest.mark.asyncio
     async def test_process_completion(self, conversation_service, mock_llm_client, sample_session):
@@ -330,7 +331,7 @@ class TestProcessMessage:
             usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         )
         
-        response, updated_data = await conversation_service.process_message(
+        response, updated_data, pending_duplicate = await conversation_service.process_message(
             session=sample_session,
             user_message="EMP12345",
         )
@@ -338,6 +339,7 @@ class TestProcessMessage:
         # Should have all fields
         assert len(updated_data) == 5
         assert "employee_id" in updated_data
+        assert pending_duplicate is None  # No duplicate detection service in this test
         # Response should be completion message
         assert "thank" in response.lower() or "submitted" in response.lower()
 

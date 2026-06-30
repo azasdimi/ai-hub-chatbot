@@ -60,6 +60,67 @@ class LLMResponseError(LLMError):
     pass
 
 
-# Future exceptions:
-# - DuplicateDetectionError (when implementing duplicate detection)
-# - SessionNotFoundError (if needed beyond HTTPException)
+# Session-related exceptions
+
+
+class SessionError(AppException):
+    """Base exception for session-related errors."""
+
+    pass
+
+
+class SessionNotFoundError(SessionError):
+    """Raised when a session cannot be found."""
+
+    pass
+
+
+class SessionExpiredError(SessionError):
+    """Raised when attempting to use an expired session."""
+
+    pass
+
+
+class SessionCompletedError(SessionError):
+    """Raised when attempting to modify a completed session."""
+
+    pass
+
+
+# Data validation exceptions
+
+
+class ValidationError(AppException):
+    """Base exception for validation errors."""
+
+    pass
+
+
+class InvalidInputError(ValidationError):
+    """Raised when user input fails validation."""
+
+    pass
+
+
+class MissingRequiredFieldError(ValidationError):
+    """Raised when a required field is missing."""
+
+    pass
+
+
+# Duplicate detection exceptions
+
+
+class DuplicateDetectionError(AppException):
+    """Raised when duplicate detection fails."""
+
+    pass
+
+
+# Request persistence exceptions
+
+
+class RequestPersistenceError(AppException):
+    """Raised when request persistence fails."""
+
+    pass
