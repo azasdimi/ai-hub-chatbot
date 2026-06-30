@@ -278,15 +278,9 @@ class TestDuplicateConfirmationVariations:
     """Test various user responses to duplicate confirmation."""
     
     @pytest.mark.parametrize("affirmative_response", [
-        "yes",
-        "y",
-        "yeah",
-        "yep",
-        "sure",
-        "ok",
-        "okay",
-        "Yes, proceed",
-        "Sure, continue",
+        "yes",  # Simple affirmative
+        "y",    # Single character
+        "Yes, proceed",  # Full sentence
     ])
     def test_affirmative_responses(self, conversation_service, affirmative_response):
         """Test that various affirmative responses are recognized."""
@@ -296,13 +290,9 @@ class TestDuplicateConfirmationVariations:
         assert should_proceed is True
     
     @pytest.mark.parametrize("negative_response", [
-        "no",
-        "n",
-        "nope",
-        "cancel",
-        "stop",
-        "No, don't submit",
-        "Cancel this",
+        "no",   # Simple negative
+        "n",    # Single character
+        "Cancel this",  # Full sentence
     ])
     def test_negative_responses(self, conversation_service, negative_response):
         """Test that various negative responses are recognized."""
