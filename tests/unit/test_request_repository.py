@@ -36,6 +36,7 @@ def sample_request():
     return RequestDocument(
         request_id="req-123",
         user_hash="hash-abc",
+        session_id="session-456",
         request_data={
             "request_type": "database_access",
             "environment": "production",
@@ -47,7 +48,6 @@ def sample_request():
             prompt_version="1.0",
             schema_version="1.0",
             created_at=datetime.now(timezone.utc),
-            session_id="session-456",
         ),
     )
 
@@ -81,12 +81,12 @@ class TestRequestRepositoryCreate:
         minimal_request = RequestDocument(
             request_id="req-minimal",
             user_hash="hash-minimal",
+            session_id="session-minimal",
             request_data={},
             metadata=RequestMetadata(
                 prompt_version="1.0",
                 schema_version="1.0",
                 created_at=datetime.now(timezone.utc),
-                session_id="session-minimal",
             ),
         )
         mock_collection.insert_one.return_value = MagicMock(
@@ -339,6 +339,7 @@ class TestRequestRepositoryEdgeCases:
         special_request = RequestDocument(
             request_id="req-special",
             user_hash="hash-special",
+            session_id="session-special",
             request_data={
                 "justification": "Need access for 'testing' & \"debugging\" <script>alert('xss')</script>",
                 "special_chars": "!@#$%^&*()_+-=[]{}|;:',.<>?/~`",
@@ -347,7 +348,6 @@ class TestRequestRepositoryEdgeCases:
                 prompt_version="1.0",
                 schema_version="1.0",
                 created_at=datetime.now(timezone.utc),
-                session_id="session-special",
             ),
         )
         mock_collection.insert_one.return_value = MagicMock(
@@ -368,6 +368,7 @@ class TestRequestRepositoryEdgeCases:
         nested_doc = {
             "request_id": "req-nested",
             "user_hash": "hash-nested",
+            "session_id": "session-nested",
             "request_data": {
                 "level1": {
                     "level2": {
@@ -379,7 +380,6 @@ class TestRequestRepositoryEdgeCases:
                 "prompt_version": "1.0",
                 "schema_version": "1.0",
                 "created_at": datetime.now(timezone.utc),
-                "session_id": "session-nested",
             },
         }
         mock_collection.find_one.return_value = nested_doc
