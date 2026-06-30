@@ -5,6 +5,7 @@ This module implements the repository pattern for session management,
 providing a clean interface for database operations.
 """
 
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -220,6 +221,191 @@ class SessionRepository:
             
         except Exception as e:
             logger.error(f"Failed to retrieve sessions for user: {e}")
+            raise
+    
+    async def cleanup_expired_sessions(self) -> int:
+        """
+        Manually cleanup expired sessions.
+        
+        Note: MongoDB TTL index handles automatic cleanup, but this method
+        can be used for immediate cleanup or maintenance tasks.
+        
+        Returns:
+            int: Number of sessions deleted
+        """
+        try:
+            logger.info("Starting manual cleanup of expired sessions")
+            
+            # Delete sessions where expires_at is in the past
+            result = await self.collection.delete_many({
+                "expires_at": {"$lt": datetime.now(timezone.utc)}
+            })
+            
+            deleted_count = result.deleted_count
+            logger.info(f"Cleaned up {deleted_count} expired sessions")
+            return deleted_count
+            
+        except Exception as e:
+            logger.error(f"Failed to cleanup expired sessions: {e}")
+            raise
+    
+    async def cleanup_old_completed_sessions(self, days: int = 7) -> int:
+        """
+        Cleanup completed sessions older than specified days.
+        
+        Completed sessions can be cleaned up more aggressively than
+        active ones since they're no longer being used.
+        
+        Args:
+            days: Delete completed sessions older than this many days
+            
+        Returns:
+            int: Number of sessions deleted
+        """
+        try:
+            logger.info(f"Cleaning up completed sessions older than {days} days")
+            
+            cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
+            
+            result = await self.collection.delete_many({
+                "state": SessionState.COMPLETED.value,
+                "updated_at": {"$lt": cutoff_date}
+            })
+            
+            deleted_count = result.deleted_count
+            logger.info(f"Cleaned up {deleted_count} old completed sessions")
+            return deleted_count
+            
+        except Exception as e:
+            logger.error(f"Failed to cleanup old completed sessions: {e}")
+            raise
+    
+    async def transition_state(
+        self,
+        session_id: str,
+        from_state: SessionState,
+        to_state: SessionState,
+    ) -> bool:
+        """
+        Transition session from one state to another with validation.
+        
+        This ensures state transitions are valid and atomic.
+        
+        Args:
+            session_id: Session identifier
+            from_state: Expected current state
+            to_state: Desired new state
+            
+        Returns:
+            bool: True if transition successful, False if session not in expected state
+        """
+        try:
+            logger.debug(f"Transitioning session {session_id}: {from_state.value} -> {to_state.value}")
+            
+            # Atomic update: only update if current state matches from_state
+            result = await self.collection.update_one(
+                {
+                    "session_id": session_id,
+                    "state": from_state.value,
+                },
+                {
+                    "$set": {
+                        "state": to_state.value,
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+            
+            if result.matched_count == 0:
+                logger.warning(
+                    f"State transition failed for {session_id}: "
+                    f"not in expected state {from_state.value}"
+                )
+                return False
+            
+            logger.info(f"Session {session_id} transitioned to {to_state.value}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to transition session state: {e}")
+            raise
+    
+    async def get_session_stats(self) -> dict[str, int]:
+        """
+        Get statistics about sessions in the database.
+        
+        Useful for monitoring and debugging.
+        
+        Returns:
+            dict: Statistics including counts by state
+        """
+        try:
+            logger.debug("Retrieving session statistics")
+            
+            # Count sessions by state
+            pipeline = [
+                {
+                    "$group": {
+                        "_id": "$state",
+                        "count": {"$sum": 1}
+                    }
+                }
+            ]
+            
+            cursor = self.collection.aggregate(pipeline)
+            results = await cursor.to_list(length=None)
+            
+            # Convert to dict
+            stats = {result["_id"]: result["count"] for result in results}
+            
+            # Add total count
+            stats["total"] = sum(stats.values())
+            
+            logger.debug(f"Session stats: {stats}")
+            return stats
+            
+        except Exception as e:
+            logger.error(f"Failed to retrieve session stats: {e}")
+            raise
+    
+    async def extend_session_ttl(self, session_id: str, minutes: int = 30) -> bool:
+        """
+        Extend the TTL of a session.
+        
+        Useful for keeping active sessions alive during long conversations.
+        
+        Args:
+            session_id: Session identifier
+            minutes: Number of minutes to extend by
+            
+        Returns:
+            bool: True if extended, False if session not found
+        """
+        try:
+            logger.debug(f"Extending TTL for session {session_id} by {minutes} minutes")
+            
+            # Calculate new expiration time
+            new_expires_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            
+            result = await self.collection.update_one(
+                {"session_id": session_id},
+                {
+                    "$set": {
+                        "expires_at": new_expires_at,
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+            
+            if result.matched_count == 0:
+                logger.warning(f"Session not found for TTL extension: {session_id}")
+                return False
+            
+            logger.info(f"Extended TTL for session {session_id}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to extend session TTL: {e}")
             raise
 
 # Made with Bob

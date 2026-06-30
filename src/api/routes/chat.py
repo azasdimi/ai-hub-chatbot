@@ -27,9 +27,16 @@ from src.core.config import get_settings
 from src.core.security import create_user_hash
 from src.data.database import DatabaseManager
 from src.data.models.session import Message, SessionDocument, SessionState
+from src.data.repositories.request_repository import RequestRepository
 from src.data.repositories.session_repository import SessionRepository
 from src.llm.ollama_client import OllamaClient
 from src.services.conversation_service import ConversationService
+from src.services.request_persistence_service import RequestPersistenceService
+from src.utils.logging import get_logger
+from src.utils.validation import validate_message_content, validate_session_id, validate_user_info
+from src.core.exceptions import InvalidInputError
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -41,6 +48,13 @@ def get_session_repository() -> SessionRepository:
     return SessionRepository(collection)
 
 
+def get_request_repository() -> RequestRepository:
+    """Dependency to get request repository."""
+    db = DatabaseManager.get_database()
+    collection = db.get_collection("requests")
+    return RequestRepository(collection)
+
+
 def get_conversation_service() -> ConversationService:
     """Dependency to get conversation service."""
     settings = get_settings()
@@ -50,6 +64,25 @@ def get_conversation_service() -> ConversationService:
         timeout=settings.ollama_timeout,
     )
     return ConversationService(llm_client=llm_client)
+
+
+def get_request_persistence_service(
+    request_repository: Annotated[RequestRepository, Depends(get_request_repository)],
+) -> RequestPersistenceService:
+    """Dependency to get request persistence service."""
+    settings = get_settings()
+    # Load prompts config for version tracking
+    import json
+    from pathlib import Path
+    
+    prompts_path = Path(__file__).parent.parent.parent / "config" / "prompts.json"
+    with open(prompts_path) as f:
+        prompts_config = json.load(f)
+    
+    return RequestPersistenceService(
+        request_repository=request_repository,
+        prompts_config=prompts_config,
+    )
 
 
 @router.post(
@@ -79,13 +112,29 @@ async def start_chat(
     """
     settings = get_settings()
     
+    # Validate user information if provided
+    try:
+        validated_name, validated_employee_id = validate_user_info(
+            request.user_name,
+            request.employee_id
+        )
+    except InvalidInputError as e:
+        logger.warning(f"Invalid user info in start_chat: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "InvalidInput",
+                "message": str(e),
+            },
+        )
+    
     # Generate session ID
     session_id = uuid4().hex
     
     # Create user hash if both name and employee_id provided
     user_hash = None
-    if request.user_name and request.employee_id:
-        user_hash = create_user_hash(request.user_name, request.employee_id)
+    if validated_name and validated_employee_id:
+        user_hash = create_user_hash(validated_name, validated_employee_id)
     
     # Create initial greeting message
     if request.user_name:
@@ -154,6 +203,7 @@ async def send_message(
     request: SendMessageRequest,
     repository: Annotated[SessionRepository, Depends(get_session_repository)],
     conversation_service: Annotated[ConversationService, Depends(get_conversation_service)],
+    persistence_service: Annotated[RequestPersistenceService, Depends(get_request_persistence_service)],
 ) -> SendMessageResponse:
     """
     Send a message to an active chat session.
@@ -172,8 +222,22 @@ async def send_message(
     Raises:
         HTTPException: If session not found, expired, or completed
     """
+    # Validate inputs
+    try:
+        validated_session_id = validate_session_id(request.session_id)
+        validated_message = validate_message_content(request.message)
+    except InvalidInputError as e:
+        logger.warning(f"Invalid input in send_message: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "InvalidInput",
+                "message": str(e),
+            },
+        )
+    
     # Retrieve session
-    session = await repository.get_by_id(request.session_id)
+    session = await repository.get_by_id(validated_session_id)
     
     if session is None:
         raise HTTPException(
@@ -203,10 +267,10 @@ async def send_message(
             },
         )
     
-    # Add user message to history
+    # Add user message to history (use validated message)
     user_message = Message(
         role="user",
-        content=request.message,
+        content=validated_message,
         timestamp=datetime.now(timezone.utc),
     )
     session.conversation_history.append(user_message)
@@ -215,7 +279,7 @@ async def send_message(
         # Handle duplicate confirmation state
         if session.state == SessionState.AWAITING_DUPLICATE_CONFIRMATION:
             should_proceed, assistant_response = conversation_service.handle_duplicate_confirmation(
-                user_response=request.message,
+                user_response=validated_message,
             )
             
             if should_proceed:
@@ -236,7 +300,7 @@ async def send_message(
             # Normal conversation flow
             assistant_response, updated_data, pending_duplicate = await conversation_service.process_message(
                 session=session,
-                user_message=request.message,
+                user_message=validated_message,
             )
             
             # Update collected data
@@ -252,13 +316,20 @@ async def send_message(
                 session.state = SessionState.COMPLETED
         
     except Exception as e:
-        # Handle LLM errors gracefully
+        # Handle errors gracefully - don't expose internal errors to user
+        logger.error(
+            f"Error processing message for session {session.session_id}: {e}",
+            exc_info=True,
+            extra={
+                "session_id": session.session_id,
+                "user_message": request.message[:100],  # Truncate for logging
+                "error_type": type(e).__name__,
+            }
+        )
         assistant_response = (
             "I'm having trouble processing your message right now. "
             "Please try again or rephrase your response."
         )
-        # Log error for debugging
-        print(f"Error processing message: {e}")
     
     # Add assistant response to history
     assistant_message = Message(
@@ -271,9 +342,25 @@ async def send_message(
     # Update session in database
     await repository.update(session)
     
+    # Save request if session is completed
+    if session.state == SessionState.COMPLETED:
+        try:
+            saved_request = await persistence_service.save_completed_request(session)
+            logger.info(
+                f"Request persisted: {saved_request.request_id} "
+                f"(session: {session.session_id})"
+            )
+        except Exception as e:
+            # Log error but don't fail the response
+            # The session is already marked as completed
+            logger.error(
+                f"Failed to persist request for session {session.session_id}: {e}",
+                exc_info=True,
+            )
+    
     return SendMessageResponse(
         session_id=session.session_id,
-        user_message=request.message,
+        user_message=validated_message,
         assistant_message=assistant_response,
         session_state=session.state,
         collected_data=session.collected_data,
