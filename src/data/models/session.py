@@ -17,6 +17,7 @@ class SessionState(str, Enum):
     """Session lifecycle states."""
 
     ACTIVE = "active"
+    AWAITING_DUPLICATE_CONFIRMATION = "awaiting_duplicate_confirmation"
     COMPLETED = "completed"
     EXPIRED = "expired"
 
@@ -45,6 +46,12 @@ class SessionDocument(BaseModel):
     collected_data: dict[str, Any] = Field(
         default_factory=dict,
         description="Data collected during conversation",
+    )
+    
+    # Duplicate detection context (when awaiting confirmation)
+    pending_duplicate: Optional[dict[str, Any]] = Field(
+        None,
+        description="Information about detected duplicate request",
     )
     
     # Conversation history

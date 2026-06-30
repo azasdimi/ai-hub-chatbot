@@ -212,18 +212,44 @@ async def send_message(
     session.conversation_history.append(user_message)
     
     try:
-        # Process message with conversation service
-        assistant_response, updated_data = await conversation_service.process_message(
-            session=session,
-            user_message=request.message,
-        )
-        
-        # Update collected data
-        session.collected_data = updated_data
-        
-        # Check if conversation is complete
-        if conversation_service._is_complete(updated_data):
-            session.state = SessionState.COMPLETED
+        # Handle duplicate confirmation state
+        if session.state == SessionState.AWAITING_DUPLICATE_CONFIRMATION:
+            should_proceed, assistant_response = conversation_service.handle_duplicate_confirmation(
+                user_response=request.message,
+            )
+            
+            if should_proceed:
+                # User confirmed - complete the session
+                session.state = SessionState.COMPLETED
+                session.pending_duplicate = None
+            else:
+                # Check if response was unclear (ask again)
+                if "didn't quite understand" in assistant_response:
+                    # Keep in confirmation state
+                    pass
+                else:
+                    # User declined - reset session for new request
+                    session.state = SessionState.ACTIVE
+                    session.collected_data = {}
+                    session.pending_duplicate = None
+        else:
+            # Normal conversation flow
+            assistant_response, updated_data, pending_duplicate = await conversation_service.process_message(
+                session=session,
+                user_message=request.message,
+            )
+            
+            # Update collected data
+            session.collected_data = updated_data
+            
+            # Handle duplicate detection result
+            if pending_duplicate:
+                # Duplicate found - wait for user confirmation
+                session.state = SessionState.AWAITING_DUPLICATE_CONFIRMATION
+                session.pending_duplicate = pending_duplicate
+            elif conversation_service._is_complete(updated_data):
+                # No duplicate and all fields collected - complete
+                session.state = SessionState.COMPLETED
         
     except Exception as e:
         # Handle LLM errors gracefully
