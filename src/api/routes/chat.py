@@ -72,12 +72,13 @@ def get_request_persistence_service(
     """Dependency to get request persistence service."""
     settings = get_settings()
     # Load prompts config for version tracking
-    import json
+    import yaml
     from pathlib import Path
     
-    prompts_path = Path(__file__).parent.parent.parent / "config" / "prompts.json"
+    # Path goes from src/api/routes/chat.py -> src/api/routes -> src/api -> src -> project root -> config/prompts.yaml
+    prompts_path = Path(__file__).parent.parent.parent.parent / "config" / "prompts.yaml"
     with open(prompts_path) as f:
-        prompts_config = json.load(f)
+        prompts_config = yaml.safe_load(f)
     
     return RequestPersistenceService(
         request_repository=request_repository,
@@ -345,6 +346,15 @@ async def send_message(
     # Save request if session is completed
     if session.state == SessionState.COMPLETED:
         try:
+            # Generate user_hash from collected data if not present
+            if not session.user_hash and session.collected_data:
+                requester_name = session.collected_data.get('requester_name')
+                employee_id = session.collected_data.get('employee_id')
+                if requester_name and employee_id:
+                    session.user_hash = create_user_hash(requester_name, employee_id)
+                    # Update session with the hash
+                    await repository.update(session)
+
             saved_request = await persistence_service.save_completed_request(session)
             logger.info(
                 f"Request persisted: {saved_request.request_id} "
