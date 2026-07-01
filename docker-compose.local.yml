@@ -1,0 +1,65 @@
+version: "3.8"
+
+# Podman-compatible compose file for local development
+# Usage: podman-compose -f docker-compose.local.yml up
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: docker.io/library/mongo:7.0
+    container_name: ai-hub-mongodb-local
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: ai_hub_chatbot
+    volumes:
+      - mongodb_data:/data/db:Z
+      - mongodb_config:/data/configdb:Z
+    networks:
+      - ai-hub-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-hub-api-local
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=development
+      - MONGODB_URL=mongodb://mongodb:27017
+      - MONGODB_DB_NAME=ai_hub_chatbot
+      - OLLAMA_URL=http://localhost:11434
+      - OLLAMA_MODEL=llama3.2:3b
+      - OLLAMA_TIMEOUT=120
+      - LOG_LEVEL=DEBUG
+      - SESSION_TTL_MINUTES=30
+      - HASH_SALT=local-development-salt-not-for-production
+    volumes:
+      # Mount source for hot reload in development
+      - ./src:/app/src:Z
+      - ./config:/app/config:Z
+    depends_on:
+      - mongodb
+    networks:
+      - ai-hub-network
+
+volumes:
+  mongodb_data:
+    driver: local
+  mongodb_config:
+    driver: local
+
+networks:
+  ai-hub-network:
+    driver: bridge
+
+# Made with Bob
