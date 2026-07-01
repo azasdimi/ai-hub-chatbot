@@ -1,5 +1,5 @@
 [project]
-name = "rabobank-assignment"
+name = "ai-hub-chatbot"
 version = "0.1.0"
 description = "AI Hub Engineering Request Chatbot - LLM-powered conversational REST API"
 readme = "README.md"

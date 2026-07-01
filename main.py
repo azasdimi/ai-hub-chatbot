@@ -1,5 +1,5 @@
 def main():
-    print("Hello from rabobank-assignment!")
+    print("Hello from ai-hub-chatbot!")
 
 
 if __name__ == "__main__":
