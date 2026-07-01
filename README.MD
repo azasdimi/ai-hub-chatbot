@@ -27,7 +27,7 @@ Choose the deployment method that works best for your system:
 
    ```bash
    git clone <repository-url>
-   cd rabobank-assignment
+   cd ai-hub-chatbot
    ```
 
 2. **Start all services**
@@ -287,7 +287,7 @@ open htmlcov/index.html
 ### Project Structure
 
 ```
-rabobank-assignment/
+ai-hub-chatbot/
 ├── src/
 │   ├── api/              # FastAPI routes and schemas
 │   ├── services/         # Business logic
